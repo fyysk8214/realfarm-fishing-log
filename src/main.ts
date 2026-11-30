@@ -65,13 +65,13 @@ class CatchStore implements OnModuleDestroy {
     }
   }
 
-  async list(region: string, personal: boolean): Promise<Catch[]> {
-    const values = [region, Number(personal)] as const;
+  async list(region: string, personalOnly: boolean): Promise<Catch[]> {
+    const scope = personalOnly ? ' AND personal = 1' : '';
     const rows = this.pool
       ? (await this.pool.query<{ record: string }>(
-        'SELECT record FROM fishing_catches WHERE region = $1 AND personal = $2', [...values],
+        'SELECT record FROM fishing_catches WHERE region = $1' + scope, [region],
       )).rows
-      : this.local!.prepare('SELECT record FROM fishing_catches WHERE region = ? AND personal = ?').all(...values);
+      : this.local!.prepare('SELECT record FROM fishing_catches WHERE region = ?' + scope).all(region);
     return rows.map(row => JSON.parse(String(row.record)));
   }
 

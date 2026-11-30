@@ -150,7 +150,7 @@ form.addEventListener('submit', async event => {
     form.reset();
     regionSelect.value = region.id;
     changeEntryRegion();
-    status(message, record.code ? '내 기록에 저장했어요.' : '전체 기록에 저장했어요.');
+    status(message, record.code ? '전체 정보와 내 정보에 저장했어요.' : '전체 기록에 저장했어요.');
   } catch (error) {
     status(message, error.message, true);
   } finally {
