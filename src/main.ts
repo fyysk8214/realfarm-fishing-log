@@ -216,6 +216,15 @@ class FishingController {
     return { records: await this.store.list(regionById(id).id) };
   }
 
+  @Get('catches/:region/operator')
+  async operator(@Param('region') id: string) {
+    const region = regionById(id);
+    const player = process.env.FISHING_OPERATOR_ID?.trim().normalize('NFC');
+    const code = process.env.FISHING_OPERATOR_CODE;
+    if (!player || !code) return { records: [] };
+    return { records: await this.store.list(region.id, this.store.ownerKey(player, code)) };
+  }
+
   @Post('catches/:region/private')
   @HttpCode(200)
   async personal(@Param('region') id: string, @Body() input: { player?: unknown; code?: unknown }, @Req() request: { ip: string }) {

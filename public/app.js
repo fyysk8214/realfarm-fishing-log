@@ -10,6 +10,7 @@ const options = byId('fish-options');
 const saveButton = form.querySelector('button[type="submit"]');
 const publicTab = byId('public-tab');
 const privateTab = byId('private-tab');
+const operatorTab = byId('operator-tab');
 const privateForm = byId('private-form');
 const personalControls = byId('personal-controls');
 const personalRegion = byId('personal-region');
@@ -20,7 +21,7 @@ let activeOption = -1;
 let shownFish = [];
 let personalIdentity;
 let activeRegion;
-let privateView = false;
+let dashboardView = 'public';
 let requestVersion = 0;
 let pendingRecord;
 let rankingVersion = 0;
@@ -181,7 +182,7 @@ function route() {
   if (view === 'dashboard') {
     byId('region-title').textContent = activeRegion.name;
     personalRegion.replaceChildren(new Option(activeRegion.name, activeRegion.id), new Option('전체 해역', 'all'));
-    setScope(false);
+    setScope('public');
   } else {
     resetStatistics();
     if (view === 'home' && catalog) loadRanking();
@@ -218,10 +219,12 @@ function resetStatistics() {
   status(byId('dash-status'), '');
 }
 
-function setScope(isPrivate) {
-  privateView = isPrivate;
-  publicTab.setAttribute('aria-pressed', String(!isPrivate));
+function setScope(view) {
+  dashboardView = view;
+  const isPrivate = view === 'private';
+  publicTab.setAttribute('aria-pressed', String(view === 'public'));
   privateTab.setAttribute('aria-pressed', String(isPrivate));
+  operatorTab.setAttribute('aria-pressed', String(view === 'operator'));
   privateForm.reset();
   privateForm.hidden = !isPrivate || Boolean(personalIdentity);
   personalControls.hidden = !isPrivate || !personalIdentity;
@@ -230,12 +233,13 @@ function setScope(isPrivate) {
   else loadStatistics();
 }
 
-publicTab.addEventListener('click', () => setScope(false));
-privateTab.addEventListener('click', () => setScope(true));
+publicTab.addEventListener('click', () => setScope('public'));
+privateTab.addEventListener('click', () => setScope('private'));
+operatorTab.addEventListener('click', () => setScope('operator'));
 personalRegion.addEventListener('change', () => loadStatistics());
 byId('change-personal').addEventListener('click', () => {
   personalIdentity = undefined;
-  setScope(true);
+  setScope('private');
 });
 privateForm.addEventListener('submit', event => {
   event.preventDefault();
@@ -245,13 +249,14 @@ privateForm.addEventListener('submit', event => {
 async function loadStatistics(identity = personalIdentity) {
   resetStatistics();
   const version = requestVersion;
-  const isPrivate = privateView;
+  const isPrivate = dashboardView === 'private';
+  const isOperator = dashboardView === 'operator';
   const scope = isPrivate ? personalRegion.value : activeRegion.id;
   const message = byId('dash-status');
   status(message, '기록을 불러오는 중…');
   try {
     const path = 'catches/' + scope;
-    const { records } = await (isPrivate ? api(path + '/private', identity) : api(path));
+    const { records } = await (isPrivate ? api(path + '/private', identity) : api(isOperator ? path + '/operator' : path));
     if (version !== requestVersion) return;
     if (isPrivate) {
       personalIdentity = identity;
@@ -263,7 +268,9 @@ async function loadStatistics(identity = personalIdentity) {
     total.textContent = '총 데이터 ' + format.format(records.length) + '건';
     total.hidden = false;
     if (!records.length) {
-      status(message, activeRegion.fish.length ? '아직 저장된 기록이 없어요.' : '데이터 준비중');
+      status(message, activeRegion.fish.length
+        ? (isOperator ? '이 해역에 운영자 기록이 아직 없어요.' : '아직 저장된 기록이 없어요.')
+        : '데이터 준비중');
       return;
     }
     renderStatistics(records, scope === 'all');
