@@ -15,8 +15,6 @@ services:
         fromDatabase:
           name: realfarm-fishing-db
           property: connectionString
-      - key: FISHING_PRIVATE_CODE
-        sync: false
 
 databases:
   - name: realfarm-fishing-db

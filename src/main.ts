@@ -1,11 +1,11 @@
 import 'reflect-metadata';
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode,
-  HttpException, Injectable, Module, OnModuleDestroy, Param, Post, Req, ServiceUnavailableException,
+  HttpException, Injectable, Module, OnModuleDestroy, Param, Post, Req,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -30,49 +30,84 @@ const schema = `
     record TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS fishing_catches_scope ON fishing_catches (region, personal);
+  CREATE TABLE IF NOT EXISTS fishing_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 @Injectable()
 class CatchStore implements OnModuleDestroy {
   private pool?: Pool;
   private local?: DatabaseSync;
+  private ownerSecret!: string;
 
   async initialize() {
     if (process.env.DATABASE_URL) {
       this.pool = new Pool({ connectionString: process.env.DATABASE_URL });
       await this.pool.query(schema);
-      return;
-    }
-    if (process.env.NODE_ENV === 'production') throw new Error('DATABASE_URL is required in production.');
-    const path = resolve(process.env.FISHING_DATA_DIR || 'data');
-    mkdirSync(path, { recursive: true });
-    this.local = new DatabaseSync(resolve(path, 'fishing.sqlite'));
-    this.local.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
-    this.local.exec(schema);
-  }
-
-  async add(id: string, region: string, personal: boolean, record: Catch) {
-    const values = [id, region, Number(personal), JSON.stringify(record)] as const;
-    if (this.pool) {
-      await this.pool.query(
-        'INSERT INTO fishing_catches (id, region, personal, record) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING',
-        [...values],
-      );
+      await this.pool.query('ALTER TABLE fishing_catches ADD COLUMN IF NOT EXISTS owner_key TEXT');
+      await this.pool.query('ALTER TABLE fishing_catches ADD COLUMN IF NOT EXISTS player_name TEXT');
     } else {
-      this.local!.prepare(
-        'INSERT INTO fishing_catches (id, region, personal, record) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
-      ).run(...values);
+      if (process.env.NODE_ENV === 'production') throw new Error('DATABASE_URL is required in production.');
+      const path = resolve(process.env.FISHING_DATA_DIR || 'data');
+      mkdirSync(path, { recursive: true });
+      this.local = new DatabaseSync(resolve(path, 'fishing.sqlite'));
+      this.local.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+      this.local.exec(schema);
+      this.local.exec('BEGIN IMMEDIATE');
+      try {
+        const columns = this.local.prepare('PRAGMA table_info(fishing_catches)').all();
+        if (!columns.some(column => column.name === 'owner_key')) this.local.exec('ALTER TABLE fishing_catches ADD COLUMN owner_key TEXT');
+        if (!columns.some(column => column.name === 'player_name')) this.local.exec('ALTER TABLE fishing_catches ADD COLUMN player_name TEXT');
+        this.local.exec('COMMIT');
+      } catch (error) {
+        this.local.exec('ROLLBACK');
+        throw error;
+      }
     }
+    await this.query('CREATE INDEX IF NOT EXISTS fishing_catches_owner ON fishing_catches (owner_key, region)');
+    await this.query('INSERT INTO fishing_settings (name, value) VALUES (\'owner_secret\', $1) ON CONFLICT (name) DO NOTHING', [randomBytes(32).toString('hex')]);
+    const [setting] = await this.query("SELECT value FROM fishing_settings WHERE name = 'owner_secret'");
+    this.ownerSecret = String(setting.value);
   }
 
-  async list(region: string, personalOnly: boolean): Promise<Catch[]> {
-    const scope = personalOnly ? ' AND personal = 1' : '';
-    const rows = this.pool
-      ? (await this.pool.query<{ record: string }>(
-        'SELECT record FROM fishing_catches WHERE region = $1' + scope, [region],
-      )).rows
-      : this.local!.prepare('SELECT record FROM fishing_catches WHERE region = ?' + scope).all(region);
+  private async query(sql: string, values: (string | null)[] = []) {
+    if (this.pool) return (await this.pool.query<Record<string, unknown>>(sql, values)).rows;
+    return this.local!.prepare(sql.replace(/\$\d+/g, '?')).all(...values);
+  }
+
+  ownerKey(player: string, code: string) {
+    return createHmac('sha256', this.ownerSecret).update(JSON.stringify([player, code])).digest('hex');
+  }
+
+  async add(id: string, region: string, player: string | null, owner: string | null, record: Catch) {
+    await this.query(
+      'INSERT INTO fishing_catches (id, region, personal, record, player_name, owner_key) VALUES ($1, $2, 0, $3, $4, $5) ON CONFLICT (id) DO NOTHING',
+      [id, region, JSON.stringify(record), player, owner],
+    );
+  }
+
+  async hasOwner(owner: string) {
+    return (await this.query('SELECT 1 FROM fishing_catches WHERE owner_key = $1 LIMIT 1', [owner])).length > 0;
+  }
+
+  async list(region: string | null, owner?: string): Promise<Catch[]> {
+    const filters: string[] = [];
+    const values: string[] = [];
+    if (region) filters.push('region = $' + values.push(region));
+    if (owner) filters.push('owner_key = $' + values.push(owner));
+    const rows = await this.query('SELECT record FROM fishing_catches WHERE ' + filters.join(' AND '), values);
     return rows.map(row => JSON.parse(String(row.record)));
+  }
+
+  async ranking() {
+    const rows = await this.query(`
+      SELECT MIN(player_name) AS player, COUNT(*) AS count
+      FROM fishing_catches
+      WHERE owner_key IS NOT NULL
+      GROUP BY owner_key
+      ORDER BY COUNT(*) DESC, MIN(player_name), owner_key
+      LIMIT 10
+    `);
+    return rows.map(row => ({ player: String(row.player), count: Number(row.count) }));
   }
 
   async onModuleDestroy() {
@@ -95,36 +130,43 @@ function numberField(value: unknown, name: string, minimum: number, integer = tr
   return value;
 }
 
+function credentials(input: { player?: unknown; code?: unknown } | undefined, required: boolean) {
+  const player = typeof input?.player === 'string' ? input.player.trim().normalize('NFC') : '';
+  const code = typeof input?.code === 'string' ? input.code : '';
+  if (!required && !player && !code) return null;
+  if (!player || player.length > 32 || !code.trim() || code.length > 128) {
+    throw new BadRequestException('레알팜 아이디와 기록실 코드를 함께 입력해 주세요.');
+  }
+  return { player, code };
+}
+
 @Injectable()
-class PrivateCode {
+class LookupAttempts {
   private failures = new Map<string, { count: number; until: number }>();
 
-  verify(code: unknown, ip: string) {
-    const configured = process.env.FISHING_PRIVATE_CODE;
-    if (!configured) throw new ServiceUnavailableException('내 기록 설정이 아직 준비 중이에요.');
+  check(ip: string) {
     const now = Date.now();
     const current = this.failures.get(ip);
     if (current && current.until > now && current.count >= 8) {
       throw new HttpException('입력 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.', 429);
     }
-    const digest = (value: string) => createHash('sha256').update(value).digest();
-    if (typeof code === 'string' && code.length <= 128 && timingSafeEqual(digest(code), digest(configured))) {
-      this.failures.delete(ip);
-      return;
-    }
+  }
+
+  reject(ip: string): never {
+    const now = Date.now();
     for (const [key, attempt] of this.failures) {
       if (attempt.until <= now) this.failures.delete(key);
     }
     const attempt = this.failures.get(ip) ?? { count: 0, until: now + 15 * 60_000 };
     attempt.count++;
     this.failures.set(ip, attempt);
-    throw new ForbiddenException('비공개 코드가 맞지 않아요.');
+    throw new ForbiddenException('이 아이디와 코드로 저장한 기록이 없어요.');
   }
 }
 
 @Controller('api')
 class FishingController {
-  constructor(private store: CatchStore, private privateCode: PrivateCode) {}
+  constructor(private store: CatchStore, private attempts: LookupAttempts) {}
 
   @Get('health')
   health() {
@@ -136,8 +178,13 @@ class FishingController {
     return { regions, rewards };
   }
 
+  @Get('ranking')
+  async ranking() {
+    return { ranking: await this.store.ranking() };
+  }
+
   @Post('catches')
-  async add(@Body() input: Record<string, unknown>, @Req() request: { ip: string }) {
+  async add(@Body() input: Record<string, unknown>) {
     const region = regionById(input?.region);
     if (typeof input.fish !== 'string' || !region.fish.includes(input.fish)) {
       throw new BadRequestException('해역의 물고기 목록에서 이름을 선택해 주세요.');
@@ -158,27 +205,31 @@ class FishingController {
       price: numberField(input.price, '가격', 0),
       rewards: rewards.map((name, index) => numberField((quantities as unknown[] | undefined)?.[index] ?? 0, name, 0)),
     };
-    const personal = input.code !== undefined && input.code !== '';
-    if (personal) this.privateCode.verify(input.code, request.ip);
-    await this.store.add(input.id, region.id, personal, record);
+    const identity = credentials(input, false);
+    const owner = identity ? this.store.ownerKey(identity.player, identity.code) : null;
+    await this.store.add(input.id, region.id, identity?.player ?? null, owner, record);
     return { saved: true };
   }
 
   @Get('catches/:region')
   async overall(@Param('region') id: string) {
-    return { records: await this.store.list(regionById(id).id, false) };
+    return { records: await this.store.list(regionById(id).id) };
   }
 
   @Post('catches/:region/private')
   @HttpCode(200)
-  async personal(@Param('region') id: string, @Body() input: { code?: unknown }, @Req() request: { ip: string }) {
-    const region = regionById(id);
-    this.privateCode.verify(input?.code, request.ip);
-    return { records: await this.store.list(region.id, true) };
+  async personal(@Param('region') id: string, @Body() input: { player?: unknown; code?: unknown }, @Req() request: { ip: string }) {
+    const region = id === 'all' ? null : regionById(id).id;
+    const identity = credentials(input, true)!;
+    const ip = request.ip;
+    this.attempts.check(ip);
+    const owner = this.store.ownerKey(identity.player, identity.code);
+    if (!await this.store.hasOwner(owner)) this.attempts.reject(ip);
+    return { records: await this.store.list(region, owner) };
   }
 }
 
-@Module({ controllers: [FishingController], providers: [CatchStore, PrivateCode] })
+@Module({ controllers: [FishingController], providers: [CatchStore, LookupAttempts] })
 class AppModule {}
 
 async function bootstrap() {

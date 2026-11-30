@@ -11,16 +11,19 @@ const saveButton = form.querySelector('button[type="submit"]');
 const publicTab = byId('public-tab');
 const privateTab = byId('private-tab');
 const privateForm = byId('private-form');
+const personalControls = byId('personal-controls');
+const personalRegion = byId('personal-region');
 const statistics = byId('statistics');
 const total = byId('total');
 let catalog;
 let activeOption = -1;
 let shownFish = [];
-let personalCode = '';
+let personalIdentity;
 let activeRegion;
 let privateView = false;
 let requestVersion = 0;
 let pendingRecord;
+let rankingVersion = 0;
 const charts = [];
 
 function element(tag, className, text) {
@@ -136,7 +139,13 @@ form.addEventListener('submit', async event => {
   const record = { region: region.id, fish };
   for (const key of ['hp', 'grade', 'length', 'exp', 'price']) record[key] = Number(fields.get(key));
   record.rewards = catalog.rewards.map((_, index) => Number(fields.get('reward-' + index)));
-  if (fields.get('code')) record.code = fields.get('code');
+  const player = fields.get('player').trim();
+  const code = fields.get('code');
+  if (Boolean(player) !== Boolean(code.trim())) {
+    status(byId('entry-status'), '레알팜 아이디와 기록실 코드를 함께 입력해 주세요.', true);
+    return;
+  }
+  if (player) Object.assign(record, { player, code });
   const signature = JSON.stringify(record);
   if (pendingRecord?.signature !== signature) pendingRecord = { signature, id: crypto.randomUUID() };
   record.id = pendingRecord.id;
@@ -150,7 +159,7 @@ form.addEventListener('submit', async event => {
     form.reset();
     regionSelect.value = region.id;
     changeEntryRegion();
-    status(message, record.code ? '전체 정보와 내 정보에 저장했어요.' : '전체 기록에 저장했어요.');
+    status(message, record.player ? '전체 정보와 내 정보에 저장했어요.' : '전체 기록에 저장했어요.');
   } catch (error) {
     status(message, error.message, true);
   } finally {
@@ -171,9 +180,32 @@ function route() {
   window.scrollTo(0, 0);
   if (view === 'dashboard') {
     byId('region-title').textContent = activeRegion.name;
+    personalRegion.replaceChildren(new Option(activeRegion.name, activeRegion.id), new Option('전체 해역', 'all'));
     setScope(false);
   } else {
     resetStatistics();
+    if (view === 'home' && catalog) loadRanking();
+  }
+}
+
+async function loadRanking() {
+  const version = ++rankingVersion;
+  const list = byId('ranking-list');
+  const message = byId('ranking-status');
+  try {
+    const { ranking } = await api('ranking');
+    if (version !== rankingVersion) return;
+    status(message, ranking.length ? '' : '아직 랭킹에 등록된 기록이 없어요.');
+    list.replaceChildren(...ranking.map(({ player, count }, index) => {
+      const row = element('li');
+      row.append(element('span', '', (index + 1) + '위'), element('span', '', player),
+        element('strong', '', format.format(count) + '건'));
+      return row;
+    }));
+  } catch {
+    if (version !== rankingVersion) return;
+    list.replaceChildren();
+    status(message, '랭킹을 불러오지 못했어요.');
   }
 }
 
@@ -191,33 +223,41 @@ function setScope(isPrivate) {
   publicTab.setAttribute('aria-pressed', String(!isPrivate));
   privateTab.setAttribute('aria-pressed', String(isPrivate));
   privateForm.reset();
-  privateForm.hidden = !isPrivate || Boolean(personalCode);
+  privateForm.hidden = !isPrivate || Boolean(personalIdentity);
+  personalControls.hidden = !isPrivate || !personalIdentity;
   resetStatistics();
-  if (!privateForm.hidden) privateForm.elements.code.focus();
+  if (!privateForm.hidden) privateForm.elements.player.focus();
   else loadStatistics();
 }
 
 publicTab.addEventListener('click', () => setScope(false));
 privateTab.addEventListener('click', () => setScope(true));
+personalRegion.addEventListener('change', () => loadStatistics());
+byId('change-personal').addEventListener('click', () => {
+  personalIdentity = undefined;
+  setScope(true);
+});
 privateForm.addEventListener('submit', event => {
   event.preventDefault();
-  loadStatistics(privateForm.elements.code.value);
+  loadStatistics({ player: privateForm.elements.player.value, code: privateForm.elements.code.value });
 });
 
-async function loadStatistics(code = personalCode) {
+async function loadStatistics(identity = personalIdentity) {
   resetStatistics();
   const version = requestVersion;
   const isPrivate = privateView;
+  const scope = isPrivate ? personalRegion.value : activeRegion.id;
   const message = byId('dash-status');
   status(message, '기록을 불러오는 중…');
   try {
-    const path = 'catches/' + activeRegion.id;
-    const { records } = await (isPrivate ? api(path + '/private', { code }) : api(path));
+    const path = 'catches/' + scope;
+    const { records } = await (isPrivate ? api(path + '/private', identity) : api(path));
     if (version !== requestVersion) return;
     if (isPrivate) {
-      personalCode = code;
+      personalIdentity = identity;
       privateForm.reset();
       privateForm.hidden = true;
+      personalControls.hidden = false;
     }
     status(message, '');
     total.textContent = '총 데이터 ' + format.format(records.length) + '건';
@@ -226,12 +266,13 @@ async function loadStatistics(code = personalCode) {
       status(message, activeRegion.fish.length ? '아직 저장된 기록이 없어요.' : '데이터 준비중');
       return;
     }
-    renderStatistics(records);
+    renderStatistics(records, scope === 'all');
   } catch (error) {
     if (version !== requestVersion) return;
     if (isPrivate) {
-      personalCode = '';
+      personalIdentity = undefined;
       privateForm.hidden = false;
+      personalControls.hidden = true;
     }
     status(message, error.message, true);
   }
@@ -383,7 +424,7 @@ function plotComparison(parent, records, metric) {
   }));
 }
 
-function renderStatistics(records) {
+function renderStatistics(records, allRegions) {
   statistics.hidden = false;
   const grid = element('div', 'chart-grid');
   statistics.append(grid);
@@ -392,7 +433,7 @@ function renderStatistics(records) {
   plotComparison(grid, records, metrics[0]);
   plotComparison(grid, records, metrics[3]);
   const report = element('section', 'panel reward-panel');
-  report.append(element('h2', '', '추가 보상 획득률'), element('p', '', '이 해역의 포획 기록 중 해당 보상을 1개 이상 얻은 비율'));
+  report.append(element('h2', '', '추가 보상 획득률'), element('p', '', (allRegions ? '전체 해역의' : '이 해역의') + ' 포획 기록 중 해당 보상을 1개 이상 얻은 비율'));
   catalog.rewards.forEach((name, i) => {
     const received = records.filter(record => record.rewards[i] > 0).length;
     const rate = received / records.length;

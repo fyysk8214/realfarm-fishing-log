@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0e3635">
   <title>레알팜 낚시 기록실</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=ranking">
   <script src="/charts/chart.umd.js" defer></script>
-  <script src="/app.js" defer></script>
+  <script src="/app.js?v=ranking" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -22,8 +22,15 @@
   <main>
     <section id="home" class="view">
       <div class="hero">
-        <h1>레알팜<br>낚시 기록실</h1>
-        <p>잡은 물고기를 기록하고 해역별 낚시 데이터를 살펴보세요.</p>
+        <div>
+          <h1>레알팜<br>낚시 기록실</h1>
+          <p>잡은 물고기를 기록하고 해역별 낚시 데이터를 살펴보세요.</p>
+        </div>
+        <section class="ranking" aria-labelledby="ranking-title">
+          <h2 id="ranking-title">정보 입력 랭킹</h2>
+          <p id="ranking-status" role="status">랭킹을 불러오는 중…</p>
+          <ol id="ranking-list"></ol>
+        </section>
         <div class="contours" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </div>
       <div class="home-actions">
@@ -54,7 +61,15 @@
           <p class="muted">획득한 개수를 입력하세요. 빈칸은 0개로 기록돼요.</p>
           <div id="reward-fields" class="reward-grid"></div>
         </fieldset>
-        <label class="code-label">비공개 코드 <span class="unit">선택</span><input name="code" type="password" inputmode="numeric" maxlength="128" autocomplete="off"><small>코드를 사용하면 전체 정보와 내 정보에 함께 집계돼요.</small></label>
+        <fieldset>
+          <legend>내 기록으로 저장 <span class="unit">선택</span></legend>
+          <p class="muted">두 항목을 모두 비워두면 전체 통계에만 집계돼요. 둘 다 입력하면 내 정보와 랭킹에도 반영돼요.</p>
+          <div class="field-grid">
+            <label>레알팜 아이디<input name="player" type="text" maxlength="32" autocomplete="off"></label>
+            <label>기록실 코드<input name="code" type="password" maxlength="128" autocomplete="new-password"></label>
+          </div>
+          <p class="identity-note">아이디는 랭킹에 공개돼요. 레알팜 계정 비밀번호와 다른 코드를 사용하세요.</p>
+        </fieldset>
         <div class="form-footer"><button class="primary" type="submit" disabled>기록 저장</button><p id="entry-status" role="status"></p></div>
       </form>
     </section>
@@ -73,9 +88,14 @@
         </div>
       </div>
       <form id="private-form" class="panel private-panel" hidden>
-        <label>비공개 코드<input name="code" type="password" inputmode="numeric" maxlength="128" autocomplete="off" required></label>
+        <label>레알팜 아이디<input name="player" type="text" maxlength="32" autocomplete="off" required></label>
+        <label>기록실 코드<input name="code" type="password" maxlength="128" autocomplete="off" required></label>
         <button class="primary" type="submit">내 기록 열기</button>
       </form>
+      <div id="personal-controls" class="personal-controls" hidden>
+        <label>조회 범위<select id="personal-region"></select></label>
+        <button id="change-personal" class="secondary" type="button">아이디·코드 변경</button>
+      </div>
       <p id="dash-status" role="status" hidden></p>
       <div id="statistics" hidden></div>
       <section class="panel detail"><h2>물고기별 상세 데이터</h2><p>데이터 준비중</p></section>
