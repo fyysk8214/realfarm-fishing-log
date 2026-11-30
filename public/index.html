@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e3635">
+  <title>레알팜 낚시 기록실</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/charts/chart.umd.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a href="#home" class="brand"><span class="brand-mark" aria-hidden="true">≈</span>레알팜 낚시 기록실</a>
+      <nav aria-label="메인 메뉴">
+        <a href="#entry" data-nav="entry">정보 입력</a>
+        <a href="#browse" data-nav="browse">정보 열람</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section id="home" class="view">
+      <div class="hero">
+        <h1>레알팜<br>낚시 기록실</h1>
+        <p>잡은 물고기를 기록하고 해역별 낚시 데이터를 살펴보세요.</p>
+        <div class="contours" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="home-actions">
+        <a class="action" href="#entry"><span class="action-icon" aria-hidden="true">＋</span><span><strong>정보 입력</strong><small>물고기 한 마리의 포획 결과를 기록해요.</small></span><span class="arrow" aria-hidden="true">→</span></a>
+        <a class="action" href="#browse"><span class="action-icon" aria-hidden="true">▥</span><span><strong>정보 열람</strong><small>해역별 분포와 보상 획득률을 확인해요.</small></span><span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+    </section>
+    <section id="entry" class="view" hidden>
+      <h1>정보 입력</h1>
+      <p class="notice"><strong>낚시 레벨 25부터 정보 입력 가능합니다</strong></p>
+      <form id="catch-form" class="panel">
+        <div class="field-grid">
+          <label>해역<select id="entry-region" name="region" required></select></label>
+          <label>물고기 체력 <span class="unit">HP</span><input name="hp" type="number" min="1" step="1" required></label>
+          <div class="field wide combo">
+            <label for="fish-name">물고기 이름</label>
+            <input id="fish-name" name="fish" type="text" placeholder="어종 이름으로 검색" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="fish-options" autocomplete="off" required disabled>
+            <ul id="fish-options" role="listbox" hidden></ul>
+            <small id="catalog-status"></small>
+          </div>
+          <label>크기 (등급)<input name="grade" type="number" min="1" step="1" required></label>
+          <label>길이 <span class="unit">cm</span><input name="length" type="number" min="0.001" step="any" required></label>
+          <label>EXP<input name="exp" type="number" min="0" step="1" required></label>
+          <label>가격 <span class="unit">골드</span><input name="price" type="number" min="0" step="1" required></label>
+        </div>
+        <fieldset>
+          <legend>추가 보상</legend>
+          <p class="muted">획득한 개수를 입력하세요. 빈칸은 0개로 기록돼요.</p>
+          <div id="reward-fields" class="reward-grid"></div>
+        </fieldset>
+        <label class="code-label">비공개 코드 <span class="unit">선택</span><input name="code" type="password" inputmode="numeric" maxlength="128" autocomplete="off"><small>코드를 사용하면 내 기록에 저장돼요.</small></label>
+        <div class="form-footer"><button class="primary" type="submit" disabled>기록 저장</button><p id="entry-status" role="status"></p></div>
+      </form>
+    </section>
+    <section id="browse" class="view" hidden>
+      <h1>정보 열람</h1>
+      <p class="lead">통계를 확인할 해역을 선택하세요.</p>
+      <div id="region-cards" class="regions"></div>
+    </section>
+    <section id="dashboard" class="view" hidden>
+      <a class="back" href="#browse">← 해역 선택</a>
+      <div class="dash-header">
+        <h1 id="region-title"></h1>
+        <div class="switch" role="group" aria-label="기록 범위">
+          <button type="button" id="public-tab" aria-pressed="true">전체 정보</button>
+          <button type="button" id="private-tab" aria-pressed="false">내 정보</button>
+        </div>
+      </div>
+      <form id="private-form" class="panel private-panel" hidden>
+        <label>비공개 코드<input name="code" type="password" inputmode="numeric" maxlength="128" autocomplete="off" required></label>
+        <button class="primary" type="submit">내 기록 열기</button>
+      </form>
+      <p id="dash-status" role="status" hidden></p>
+      <div id="statistics" hidden></div>
+      <section class="panel detail"><h2>물고기별 상세 데이터</h2><p>데이터 준비중</p></section>
+      <p id="total" class="total" hidden></p>
+    </section>
+  </main>
+</body>
+</html>
