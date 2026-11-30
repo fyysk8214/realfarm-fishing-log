@@ -122,9 +122,9 @@ function regionById(id: unknown) {
   return region;
 }
 
-function numberField(value: unknown, name: string, minimum: number, integer = true) {
+function numberField(value: unknown, name: string, minimum: number, integer = true, maximum = 1_000_000_000) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < minimum ||
-      value > 1_000_000_000 || (integer && !Number.isInteger(value))) {
+      value > maximum || (integer && !Number.isInteger(value))) {
     throw new BadRequestException(`${name} 값을 확인해 주세요.`);
   }
   return value;
@@ -199,7 +199,7 @@ class FishingController {
     const record: Catch = {
       fish: input.fish,
       hp: numberField(input.hp, '물고기 체력', 1),
-      grade: numberField(input.grade, '등급', 1),
+      grade: numberField(input.grade, '등급 (1~25)', 1, true, 25),
       length: numberField(input.length, '길이', 0.001, false),
       exp: numberField(input.exp, 'EXP', 0),
       price: numberField(input.price, '가격', 0),

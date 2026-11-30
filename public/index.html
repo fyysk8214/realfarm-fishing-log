@@ -7,7 +7,7 @@
   <title>레알팜 낚시 기록실</title>
   <link rel="stylesheet" href="/style.css?v=ranking">
   <script src="/charts/chart.umd.js" defer></script>
-  <script src="/app.js?v=operator" defer></script>
+  <script src="/app.js?v=grade-limit" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -51,7 +51,7 @@
             <ul id="fish-options" role="listbox" hidden></ul>
             <small id="catalog-status"></small>
           </div>
-          <label>크기 (등급)<input name="grade" type="number" min="1" step="1" required></label>
+          <label>크기 (등급)<input name="grade" type="number" min="1" max="25" step="1" required></label>
           <label>길이 <span class="unit">cm</span><input name="length" type="number" min="0.001" step="any" required></label>
           <label>EXP<input name="exp" type="number" min="0" step="1" required></label>
           <label>가격 <span class="unit">골드</span><input name="price" type="number" min="0" step="1" required></label>

@@ -126,6 +126,15 @@ function changeEntryRegion() {
 }
 regionSelect.addEventListener('change', changeEntryRegion);
 
+form.addEventListener('wheel', event => {
+  if (event.target.matches('input[type="number"]:focus')) event.preventDefault();
+}, { passive: false });
+
+form.addEventListener('keydown', event => {
+  if (event.target.matches('input[type="number"]') &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown')) event.preventDefault();
+});
+
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (saveButton.disabled) return;
