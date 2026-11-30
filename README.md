@@ -20,6 +20,8 @@ Render에서 이 저장소를 Blueprint로 연결하면 `render.yaml`에 따라 
 
 다른 호스팅 서비스에서는 `npm ci --include=dev && npm run build`로 빌드하고 `npm start`로 실행한다. 운영 환경 변수로 `NODE_ENV=production`과 영구 PostgreSQL의 `DATABASE_URL`을 설정한다. 플랫폼에서 지정하는 `PORT`를 사용하며, 상태 확인 경로는 `/api/health`다. 고정 리버스 프록시를 사용할 때는 호스팅 환경에서 확인한 프록시 홉 수를 `FISHING_PROXY_HOPS`에 설정할 수 있다.
 
+클라우드타입처럼 비밀번호를 별도 시크릿으로 제공하는 환경에서는 `DATABASE_URL` 대신 `PGHOST`, `PGUSER`, `PGDATABASE`, `PGPASSWORD`를 설정한다. PostgreSQL 포트가 5432와 다르면 `PGPORT`도 설정한다.
+
 ## 기록 및 통계 기준
 
 - 해역별 어종 목록은 제공된 게임 내 도감 이미지의 이름을 사용한다. 근해 바다와 외해·먼바다는 목록을 채우면 입력이 열린다.

@@ -40,13 +40,13 @@ class CatchStore implements OnModuleDestroy {
   private ownerSecret!: string;
 
   async initialize() {
-    if (process.env.DATABASE_URL) {
+    if (process.env.DATABASE_URL || process.env.PGHOST) {
       this.pool = new Pool({ connectionString: process.env.DATABASE_URL });
       await this.pool.query(schema);
       await this.pool.query('ALTER TABLE fishing_catches ADD COLUMN IF NOT EXISTS owner_key TEXT');
       await this.pool.query('ALTER TABLE fishing_catches ADD COLUMN IF NOT EXISTS player_name TEXT');
     } else {
-      if (process.env.NODE_ENV === 'production') throw new Error('DATABASE_URL is required in production.');
+      if (process.env.NODE_ENV === 'production') throw new Error('PostgreSQL configuration is required in production (DATABASE_URL or PGHOST).');
       const path = resolve(process.env.FISHING_DATA_DIR || 'data');
       mkdirSync(path, { recursive: true });
       this.local = new DatabaseSync(resolve(path, 'fishing.sqlite'));
